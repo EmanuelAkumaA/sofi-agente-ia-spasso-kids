@@ -38,12 +38,13 @@ export const TOOLS = [
   },
   {
     name: 'passar_para_vendedora',
-    description: 'Passa o atendimento para a vendedora. Use quando: o cliente está qualificado (data + convidados + aniversariante); quer visitar o espaço; pergunta preço/valores/desconto; é cliente que já fechou (pós-venda); reclamação; pagamento; pede uma pessoa; assunto delicado; pedido fora do padrão; quer trabalhar na Spasso (currículo/vaga, só DEPOIS da triagem de currículo do prompt); ou não é cliente (fornecedor, decoradora). Depois desta ferramenta a Sofi para de responder este cliente.',
+    description: 'Passa o atendimento para a vendedora. Use quando: o cliente está qualificado (data + convidados + aniversariante); quer visitar o espaço; pergunta preço/valores/desconto; é cliente que já fechou (pós-venda); reclamação; pagamento; pede uma pessoa; assunto delicado; pedido fora do padrão; quer trabalhar no Spasso (Currículo / vaga, com o campo vaga; veja a seção 8.1); ou não é cliente (fornecedor, decoradora). Depois desta ferramenta a Sofi para de responder este cliente.',
     input_schema: {
       type: 'object',
       properties: {
         motivo: { type: 'string', enum: Object.keys(F.motivo.enums) },
         resumo: { type: 'string', description: 'Resumo para a vendedora em 2 a 5 linhas: quem é, o que quer, dados da festa, o que já foi dito e o próximo passo.' },
+        vaga: { type: 'string', enum: ['grupo', 'vitoria', 'menor'], description: 'SÓ com motivo "Currículo / vaga" (obrigatório nesse caso). grupo = freela de monitoria, garçom/garçonete ou cozinha, depois da triagem; vitoria = vaga fixa/CLT ou outra função (vai direto, sem triagem); menor = disse ter menos de 16 anos. O sistema manda sozinho o grupo, o contato da Vitória ou o aviso da idade: não escreva link nem telefone.' },
       },
       required: ['motivo', 'resumo'],
       additionalProperties: false,
@@ -125,6 +126,7 @@ export async function runTool(leadId: number, name: string, args: Record<string,
       const enumId = F.motivo.enums[motivo]
       if (!enumId) return { content: `motivo inválido: ${motivo}`, isError: true }
       const resumo = String(args.resumo || '').trim().slice(0, 1500)
+      if (motivo === 'Currículo / vaga' && !['grupo', 'vitoria', 'menor'].includes(String(args.vaga))) return { content: 'Faltou o campo vaga (grupo, vitoria ou menor) para Currículo / vaga. Chame de novo com ele.', isError: true }
       if (ctx.dryRun) return { content: `(teste) passado para a vendedora: ${motivo}`, handoff: true }
       const lead = await getLead(leadId)
       if (lead.pipeline_id !== CRM_MAP.pipelineId) return { content: 'lead fora do funil da Triagem: não movido', isError: true }

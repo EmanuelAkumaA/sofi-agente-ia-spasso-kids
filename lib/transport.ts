@@ -3,6 +3,7 @@ import { getLeadPhone, sleep, type KommoLead } from './kommo'
 import { rememberSent } from './history'
 import { podeAtender } from './liberados'
 import { redis } from './redis'
+import { CARTAO_VITORIA, VITORIA } from './vagas'
 
 /**
  * Saída da Sofi. TRANSPORT=dry: não envia nada (testes sem número conectado).
@@ -37,11 +38,18 @@ export async function sendReply(lead: KommoLead, parts: string[]): Promise<SendR
   if (!phone) return { ok: false, dry: false, erro: 'lead sem telefone' }
   if (!(await podeAtender(phone))) return { ok: false, dry: false, erro: 'número fora da lista de teste (trava de rampagem)' }
   let destino = phone
-  const enviar = (number: string, text: string) => fetch(`${u.url}/send/text`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', token: u.token },
-    body: JSON.stringify({ number, text, delay: Math.min(4000, 800 + text.length * 25) }),
-  })
+  // O cartão da Vitória (fluxo de vagas) sai como contato do WhatsApp, que salva com um toque.
+  const enviar = (number: string, text: string) => text === CARTAO_VITORIA
+    ? fetch(`${u.url}/send/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', token: u.token },
+      body: JSON.stringify({ number, fullName: VITORIA.nome, phoneNumber: VITORIA.telefone, organization: VITORIA.empresa, delay: 1200 }),
+    })
+    : fetch(`${u.url}/send/text`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', token: u.token },
+      body: JSON.stringify({ number, text, delay: Math.min(4000, 800 + text.length * 25) }),
+    })
   for (const text of parts) {
     let res = await enviar(destino, text)
     let erro = res.ok ? '' : (await res.text()).slice(0, 200)

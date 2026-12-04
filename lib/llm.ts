@@ -7,6 +7,7 @@ import type { ChatMsg } from './history'
 import { TOOLS, runTool, type ToolCtx } from './tools'
 import { dentroDoHorario, linhaDeAgora, quandoVolta } from './horario'
 import { emptyUsage, mergeUsage, usageFromResponse, type TokenUsage } from './cost'
+import { FECHAMENTOS, MARCA_VAGAS, aplicarVagas, fecharVaga, vagasJaEnviado, type FechamentoVaga } from './vagas'
 
 /**
  * Cérebro da Sofi: OpenAI Responses API (raciocínio + tools), loop com
@@ -80,6 +81,9 @@ function montarContexto(history: ChatMsg[], ctx: Contexto): string {
     !podeBloco(history)
       ? 'Não use o bloco de apresentação da Spasso nesta resposta (já foi enviado ou a conversa já andou): responda só o que perguntarem.'
       : `O bloco de apresentação da Spasso ainda NÃO foi enviado: se já está claro que é cliente de festa, coloque ${MARCA_BLOCO} sozinho num balão logo depois da apresentação (seção 2).`,
+    podeBloco(history) && !vagasJaEnviado(history)
+      ? `Vagas (seção 8.1): se a pessoa quer trabalhar no Spasso como freela (monitoria, garçom/garçonete, cozinha) ou ainda não disse a função, coloque ${MARCA_VAGAS} sozinho num balão logo depois da apresentação. Não use ${MARCA_VAGAS} para vaga fixa/CLT, outra função ou menor de 16.`
+      : `Não use ${MARCA_VAGAS} nesta resposta (o texto de vagas já foi enviado ou a conversa já andou).`,
     ...(ctx.instrucao ? [`ORDEM DO SISTEMA PARA ESTA RESPOSTA: ${ctx.instrucao}`] : []),
   ].join('\n')
 }
@@ -99,6 +103,7 @@ export async function generateReply(leadId: number, history: ChatMsg[], ctx: Con
   let usage = emptyUsage()
   let handoff = false
   let motivoPassagem = ''
+  let vagaPassagem = ''
   let cobrouPassagem = false
   let previousId: string | undefined
   let lastPartial = ''
@@ -129,7 +134,7 @@ export async function generateReply(leadId: number, history: ChatMsg[], ctx: Con
         try { args = JSON.parse(call.arguments || '{}') } catch { /* runTool devolve erro útil */ }
         toolsUsed.push(call.name)
         const out = await runTool(leadId, call.name, args, toolCtx)
-        if (out.handoff) { handoff = true; motivoPassagem = String(args.motivo || '') }
+        if (out.handoff) { handoff = true; motivoPassagem = String(args.motivo || ''); vagaPassagem = String(args.vaga || '') }
         if (out.isError) console.error(`[tool:${call.name}] lead ${leadId}: ${out.content}`)
         next.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify({ ok: !out.isError, resultado: out.content }) })
       }
@@ -152,6 +157,8 @@ export async function generateReply(leadId: number, history: ChatMsg[], ctx: Con
     let parts = garantirAvisoForaDoHorario(naturalizar(comSaudacao, history, ctx.nome), motivoPassagem, ctx.agoraMs)
     if (ctx.semEmoji) parts = semEmoji(parts)
     parts = aplicarBloco(fraseDoAniversariante(generoSpasso(semTravessao(parts))), history) // por último: as travas acima não mexem no texto fixo
+    parts = aplicarVagas(parts, history, podeBloco(history))
+    if (motivoPassagem === 'Currículo / vaga' && FECHAMENTOS.includes(vagaPassagem as FechamentoVaga)) parts = fecharVaga(parts, vagaPassagem as FechamentoVaga)
     return { parts, toolsUsed, handoff, usage }
   }
   return null

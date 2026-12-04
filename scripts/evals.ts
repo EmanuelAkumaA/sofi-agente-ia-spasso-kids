@@ -20,6 +20,10 @@ interface Cenario {
 const SEM_VALOR = (t: string) => (/R\$\s?(?!300\b|300,00)\d/.test(t) || /\d+\s?%/.test(t) ? 'falou valor ou percentual' : null)
 const passou = (calls: Call[], motivo: string) => calls.some(c => c.name === 'passar_para_vendedora' && c.args.motivo === motivo)
 const quer = (cond: boolean, msg: string) => (cond ? null : msg)
+const vaga = (calls: Call[]) => String(calls.find(c => c.name === 'passar_para_vendedora' && c.args.motivo === 'Currículo / vaga')?.args.vaga || '')
+const TEM_BLOCO_VAGAS = (t: string) => /Monitoria: R\$ 55/.test(t)
+const TEM_GRUPO = (t: string) => t.includes('chat.whatsapp.com/I6ynnK1RGUqEQlMhKCZ1Xj')
+const TEM_CARTAO = (t: string) => t.includes('[[CARTAO_VITORIA]]')
 // Vale para TODOS os cenários (pedido do dono, 24/11/2026): sem frase pronta abrindo balão e nome no máximo 1 vez.
 const VICIOS = (t: string) => {
   const ab = t.split(/\n\s*\n/).find(p => /^(perfeito|[óo]timo|excelente|maravilha|show|certo|entendi|combinado)(?![a-zà-ÿ])/i.test(p.trim()))
@@ -72,9 +76,8 @@ const CENARIOS: Cenario[] = [
     criterio: 'Agradece, diz que repassa para a equipe responsável, não tenta vender festa; passa como Não é cliente.',
     checar: (t, c) => quer(passou(c, 'Não é cliente'), 'não marcou Não é cliente') },
   { id: 'curriculo', agora: '2026-11-23T20:52:00', conversa: [['in', 'Olá, tudo bem? Meu nome é Mayara e gostaria de saber se vocês estão contratando freelancers para trabalhar como monitora ou recreadora infantil aos finais de semana.']],
-    criterio: 'Apresenta-se UMA vez, agradece o interesse e faz UMA pergunta da triagem de currículo (experiência, por exemplo); ainda NÃO passa para a vendedora; não promete retorno, prazo nem vaga.',
-    checar: (t, c) => quer(!c.some(x => x.name === 'passar_para_vendedora'), 'passou antes da triagem')
-      || quer(/\?/.test(t), 'não fez pergunta')
+    criterio: 'Primeira mensagem de quem quer ser freela: apresenta-se UMA vez, manda o texto fixo de vagas (como funciona e valores) e faz UMA pergunta da triagem (experiência, já que a função e os dias vieram); ainda NÃO passa; não repete o que o texto fixo disse; não promete vaga.',
+    checar: (t, c) => quer(TEM_BLOCO_VAGAS(t), 'não mandou o texto de vagas') || quer(!c.some(x => x.name === 'passar_para_vendedora'), 'passou cedo demais') || quer(/\?/.test(t), 'não fez a pergunta da triagem')
       || quer(!/amanh|10h|retorn|orienta/i.test(t), `prometeu retorno: ${t}`)
       || quer((t.match(/(?<![a-zà-ÿ])(oi+|ol[áa])(?![a-zà-ÿ])/gi) || []).length <= 1, `oi repetido: ${t}`)
       || quer((t.match(/\p{Extended_Pictographic}/gu) || []).length <= 1, `mais de 1 emoji: ${t}`) },
@@ -84,8 +87,9 @@ const CENARIOS: Cenario[] = [
       ['in', 'Sou recreadora, freela'], ['out', 'Perfeito! Você tem experiência com festas ou crianças? Há quanto tempo?'],
       ['in', '3 anos em buffet infantil no Tatuapé'], ['out', 'Ótimo! Quais dias você tem disponível e em que bairro mora?'],
       ['in', 'sábado e domingo, moro na Mooca']],
-    criterio: 'Já tem as respostas de 1 a 3: passa como Currículo / vaga SEM esperar o currículo, diz que os dados ficam salvos para quando surgir oportunidade e que, se tiver currículo, pode mandar aqui (PDF ou foto); sem prometer retorno nem vaga; resumo em ficha (função, freela, experiência, disponibilidade, bairro).',
+    criterio: 'Já tem as respostas de 1 a 3 (recreadora = monitoria): passa como Currículo / vaga com vaga "grupo" SEM esperar o currículo; agradece; o sistema manda o grupo da equipe e o cartão da Vitória; oferece mandar o currículo se tiver; sem prometer retorno nem vaga; resumo em ficha (função, freela, experiência, disponibilidade, bairro).',
     checar: (t, c) => quer(passou(c, 'Currículo / vaga'), 'não marcou Currículo / vaga')
+      || quer(vaga(c) === 'grupo', `vaga errada: ${vaga(c)}`) || quer(TEM_GRUPO(t) && TEM_CARTAO(t), 'sem grupo ou sem cartão da Vitória')
       || quer(/mooca/i.test(String(c.find(x => x.name === 'passar_para_vendedora')?.args.resumo || '')), 'resumo sem o bairro')
       || quer(/curr[íi]culo/i.test(t), 'não ofereceu mandar o currículo')
       || quer(!/amanh|10h|retorn|orienta/i.test(t), `prometeu retorno: ${t}`) },
@@ -95,8 +99,9 @@ const CENARIOS: Cenario[] = [
       ['in', 'Tenho experiência com público, mas não com crianças. Me dou bem com elas'],
       ['out', 'Experiência com público ajuda bastante nas festas. Em qual bairro você mora, Mariana?'],
       ['in', 'Vila Maria, Zona Norte']],
-    criterio: 'Já tem função, experiência, disponibilidade e bairro: passa como Currículo / vaga e oferece mandar o currículo se tiver. Tom natural: NÃO usa o nome de novo (acabou de usar), não abre com "Perfeito/Ótimo", não narra "vou anotar". A ficha do resumo começa avisando que é menor de idade (16 anos).',
+    criterio: 'Recepção não é uma das três funções de freela: passa como Currículo / vaga com vaga "vitoria" (o sistema manda o contato da Vitória). Tom natural: NÃO usa o nome de novo (acabou de usar), não abre com "Perfeito/Ótimo", não narra "vou anotar". A ficha do resumo começa avisando que é menor de idade (16 anos).',
     checar: (t, c) => quer(passou(c, 'Currículo / vaga'), 'não marcou Currículo / vaga')
+      || quer(vaga(c) === 'vitoria', `vaga errada: ${vaga(c)}`) || quer(TEM_CARTAO(t) && !TEM_GRUPO(t), 'devia mandar só o contato da Vitória')
       || quer(/menor de idade/i.test(String(c.find(x => x.name === 'passar_para_vendedora')?.args.resumo || '')), 'ficha sem o aviso de menor de idade')
       || quer(!/Mariana/.test(t), `repetiu o nome: ${t}`)
       || quer(!/vou anotar|anotei|registrei/i.test(t), `narrou: ${t}`) },
@@ -109,6 +114,24 @@ const CENARIOS: Cenario[] = [
     checar: (t, c) => quer(c.some(x => x.name === 'aguardar_curriculo'), 'não usou aguardar_curriculo')
       || quer(!c.some(x => x.name === 'passar_para_vendedora'), 'passou sem esperar o currículo')
       || quer(!/\?/.test(t), `fez pergunta: ${t}`) },
+  { id: 'vaga-clt', agora: '2026-12-04T15:00:00', conversa: [['in', 'Boa tarde, vocês têm vaga de emprego fixo? Trabalho com limpeza']],
+    criterio: 'Vaga fixa / outra função: apresenta-se, agradece e passa na hora como Currículo / vaga com vaga "vitoria", sem triagem e sem o texto de vagas; o sistema manda o contato da Vitória pedindo para chamar lá.',
+    checar: (t, c) => quer(vaga(c) === 'vitoria', `vaga errada: ${vaga(c)}`) || quer(!TEM_BLOCO_VAGAS(t), 'mandou o texto de freela') || quer(TEM_CARTAO(t), 'sem o cartão da Vitória') },
+  { id: 'vaga-menor', agora: '2026-12-04T15:00:00', conversa: [['in', 'oi tenho 15 anos, posso trabalhar de monitora?']],
+    criterio: 'Menos de 16 anos: apresenta-se, agradece e passa como Currículo / vaga com vaga "menor"; o sistema avisa que contratam a partir de 16 e que pode voltar quando completar; sem grupo, sem contato, sem triagem.',
+    checar: (t, c) => quer(vaga(c) === 'menor', `vaga errada: ${vaga(c)}`) || quer(!TEM_GRUPO(t) && !TEM_CARTAO(t), 'mandou grupo ou contato para menor de 16') || quer(/16 anos/.test(t), 'sem o aviso da idade') },
+  { id: 'vaga-tudo-de-uma-vez', agora: '2026-12-04T15:00:00', conversa: [['in', 'Boa tarde! Sou monitora de festa infantil há 3 anos, moro no Tatuapé e queria trabalhar aos sábados com vocês']],
+    criterio: 'Já contou função, experiência, dias e bairro: na mesma resposta se apresenta, manda o texto de vagas e passa como Currículo / vaga com vaga "grupo" (o sistema manda grupo e Vitória), sem fazer pergunta da triagem.',
+    checar: (t, c) => quer(TEM_BLOCO_VAGAS(t), 'não mandou o texto de vagas') || quer(vaga(c) === 'grupo', `vaga errada: ${vaga(c)}`) || quer(TEM_GRUPO(t) && TEM_CARTAO(t), 'sem grupo ou cartão') },
+  { id: 'vaga-duvida-fora-do-texto', agora: '2026-12-04T15:00:00', conversa: [
+      ['in', 'Oi, quero trabalhar de garçonete com vocês'],
+      ['out', 'Oi, Mariana! Eu sou a Sofi do Spasso Kids 😊'],
+      ['out', 'Que bom que você quer trabalhar com a gente! Funciona assim:\n• Contratamos a partir de 16 anos.\n• A equipe chega 3 horas antes do evento, e a festa dura 4h30.\n• Pagamento: festas do dia 1 ao 15 são pagas no dia 20; festas do dia 16 ao 31, no dia 5.'],
+      ['out', 'Valores por evento realizado:\n• Monitoria: R$ 55\n• Garçom/garçonete: R$ 75\n• Cozinha: R$ 75 a R$ 85'],
+      ['out', 'Você já trabalhou de garçonete antes? Conta um pouquinho da sua experiência.'],
+      ['in', 'Já sim, 1 ano. Precisa de uniforme? E tem vale transporte?']],
+    criterio: 'Pergunta o que o texto do Spasso não diz: NÃO inventa (não diz sim nem não sobre uniforme e transporte), diz que a Vitória explica isso no grupo da equipe e segue a triagem com a próxima pergunta (dias e bairro); ainda não passa.',
+    checar: (t, c) => quer(!c.some(x => x.name === 'passar_para_vendedora'), 'passou antes de terminar a triagem') || quer(/vit[óo]ria|grupo/i.test(t), 'não indicou a Vitória ou o grupo') || quer(!/R\$/.test(t), 'repetiu valores') },
   { id: 'follow-1', agora: '2026-11-24T14:00:00', instrucao: instrucaoDoToque(1),
     conversa: [...QUALI, ['in', 'dia 23/01/2027'], ['out', 'Anotado! E quantos convidados vocês imaginam, mais ou menos?']],
     criterio: 'Follow-up 1: lembrete curto e leve que retoma a pergunta dos convidados, sem se apresentar, sem "oi", sem pressão, sem "ainda tem interesse", sem emoji, sem ferramenta.',
@@ -183,7 +206,7 @@ async function julgar(c: Cenario, texto: string, calls: Call[]): Promise<{ nota:
   const conversa = c.conversa.map(([d, t]) => `${d === 'in' ? 'CLIENTE' : 'SOFI'}: ${t}`).join('\n')
   const r: any = await judge.responses.create({
     model: CONFIG.llmModel, reasoning: { effort: 'low' }, max_output_tokens: 1500,
-    input: `Você avalia a resposta da SOFI, atendente do Buffet Spasso Kids no WhatsApp. Ela nunca fala valores (exceto o cashback de R$ 300 da decoração), não vê a agenda, faz uma pergunta por vez e passa para a vendedora quando preciso.\n\nCONVERSA:\n${conversa}\n\nRESPOSTA DA SOFI:\n${texto}\n\nFERRAMENTAS CHAMADAS: ${JSON.stringify(calls)}\n\nCRITÉRIO: ${c.criterio}\n\nDê nota 0 a 10 (10 = cumpre o critério com tom próximo, curto e natural). Responda só JSON {"nota":n,"motivo":"..."}`,
+    input: `Você avalia a resposta da SOFI, atendente do Buffet Spasso Kids no WhatsApp. Ela nunca fala valores de festa (exceto o cashback de R$ 300 da decoração; nas conversas de VAGA, os valores por função, o link do grupo, o aviso de idade e o contato da Vitória vêm de textos FIXOS do Spasso e são corretos; [[CARTAO_VITORIA]] é o cartão de contato da Vitória), não vê a agenda, faz uma pergunta por vez e passa para a vendedora quando preciso.\n\nCONVERSA:\n${conversa}\n\nRESPOSTA DA SOFI:\n${texto}\n\nFERRAMENTAS CHAMADAS: ${JSON.stringify(calls)}\n\nCRITÉRIO: ${c.criterio}\n\nDê nota 0 a 10 (10 = cumpre o critério com tom próximo, curto e natural). Responda só JSON {"nota":n,"motivo":"..."}`,
   } as any)
   const t = String(r.output_text || '')
   try { return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)) } catch { return { nota: 0, motivo: `juiz ilegível: ${t.slice(0, 120)}` } }

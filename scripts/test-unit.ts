@@ -197,4 +197,19 @@ assert.ok(!liberadoPor(teste, ''))
 assert.ok(!liberadoPor({ modo: 'teste', numeros: [] }, '5511999990000'), 'lista vazia = ninguém')
 assert.ok(liberadoPor({ modo: 'todos', numeros: [] }, '5511988887777'))
 
+// fluxo de vagas (2026-12-04): textos fixos do Spasso, nunca do modelo
+import { CARTAO_VITORIA, FECHAMENTO_GRUPO, FECHAMENTO_MENOR, FECHAMENTO_VITORIA, MARCA_VAGAS, VAGAS_COMO_FUNCIONA, VAGAS_VALORES, aplicarVagas, fecharVaga } from '../lib/vagas'
+const sauda = 'Oi, Camila! Eu sou a Sofi do Spasso Kids 😊'
+assert.deepStrictEqual(aplicarVagas([sauda, MARCA_VAGAS, 'Você já trabalhou de garçonete?'], [], true), [sauda, VAGAS_COMO_FUNCIONA, VAGAS_VALORES, 'Você já trabalhou de garçonete?'])
+assert.deepStrictEqual(aplicarVagas([MARCA_VAGAS, 'Pergunta?'], [{ id: '1', dir: 'out', text: VAGAS_COMO_FUNCIONA, ts: 1 }], true), ['Pergunta?'], 'texto de vagas só uma vez')
+assert.deepStrictEqual(aplicarVagas([`${MARCA_VAGAS} Pergunta?`], [], false), ['Pergunta?'], 'marca fora de hora some')
+assert.ok(/Monitoria: R\$ 55/.test(VAGAS_VALORES) && /16 anos/.test(VAGAS_COMO_FUNCIONA))
+const g = fecharVaga(['Obrigada pelas respostas!', 'Se tiver currículo, pode mandar aqui mesmo.', 'entra no grupo https://chat.whatsapp.com/xyz'], 'grupo')
+assert.deepStrictEqual(g, ['Obrigada pelas respostas!', FECHAMENTO_GRUPO, CARTAO_VITORIA, 'Se tiver currículo, pode mandar aqui mesmo.'], 'link do modelo sai, o do código entra; currículo por último')
+assert.ok(FECHAMENTO_GRUPO.includes('https://chat.whatsapp.com/I6ynnK1RGUqEQlMhKCZ1Xj') && !FECHAMENTO_GRUPO.includes('?s='), 'link sem parâmetros')
+assert.deepStrictEqual(fecharVaga([sauda, 'Obrigada pelo interesse!'], 'vitoria'), [sauda, 'Obrigada pelo interesse!', FECHAMENTO_VITORIA, CARTAO_VITORIA])
+const m = fecharVaga(['Obrigada pelo interesse!', 'Se tiver currículo, pode mandar.'], 'menor')
+assert.deepStrictEqual(m, ['Obrigada pelo interesse!', FECHAMENTO_MENOR], 'menor: sem grupo, sem cartão, sem currículo')
+assert.ok(!/[—–]/.test([VAGAS_COMO_FUNCIONA, VAGAS_VALORES, FECHAMENTO_GRUPO, FECHAMENTO_VITORIA, FECHAMENTO_MENOR].join(' ')), 'sem travessão')
+
 console.log('test-unit: todas as travas passaram')

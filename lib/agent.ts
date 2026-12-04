@@ -7,6 +7,7 @@ import { podeAtender, pausaGeral } from './liberados'
 import { generateReply } from './llm'
 import { runTool } from './tools'
 import { sendReply } from './transport'
+import { CARTAO_NO_HISTORICO, CARTAO_VITORIA } from './vagas'
 import { logExec } from './execlog'
 import { calculateExecutionCost } from './cost'
 
@@ -108,7 +109,7 @@ export async function processLead(leadId: number, webhookId: string, esperaSegun
       }
       const envio = await sendReply(lead, reply.parts)
       for (const [i, p] of reply.parts.entries()) {
-        await appendMessage(leadId, { id: `sofi:${Date.now()}:${i}`, dir: 'out', text: p, ts: Date.now() })
+        await appendMessage(leadId, { id: `sofi:${Date.now()}:${i}`, dir: 'out', text: p === CARTAO_VITORIA ? CARTAO_NO_HISTORICO : p, ts: Date.now() })
       }
       const ultimaIn = [...history].reverse().find(m => m.dir === 'in')
       await logExec({
