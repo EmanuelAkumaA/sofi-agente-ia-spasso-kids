@@ -8,7 +8,10 @@ import { getHistory } from '../lib/history'
 import { FICHA, FICHA_CENTRAL } from '../lib/ficha-central'
 import { CONFIG } from '../lib/config'
 import { llmCentral } from '../lib/llm-central'
-import { gravarLiberacao, liberacaoAtual, pausaGeral } from '../lib/liberados'
+import { gravarLiberacao, liberacaoAtual, pausaGeral, podeAtender } from '../lib/liberados'
+import { waitUntil } from '@vercel/functions'
+import { gateDoLead, processLead } from '../lib/agent'
+import { getLead, getLeadPhone } from '../lib/kommo'
 
 /**
  * Rota da Central IAs Kuma (contrato em SISTEMAS/Central IAs Kuma/CONTRATO-AGENTE.md).
@@ -72,6 +75,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (b.ligar) await redis.set('ak:pausa:geral', JSON.stringify({ por: b.por, em: new Date().toISOString() }))
       else await redis.del('ak:pausa:geral')
       return res.json({ ok: true })
+    }
+    // Fila da Central (2026-12-05): a Sofi responde agora quem está esperando. Checa antes o que o processLead checaria
+    // calado (gate, pausa, número liberado) para dizer o motivo; `desde` = última mensagem da pessoa no Kommo (unix s).
+    if (req.method === 'POST' && r === 'responder') {
+      const leadId = Number(b.lead), desde = Number(b.desde) || 0
+      if (!leadId) return res.status(400).json({ erro: 'lead inválido' })
+      if (await pausaGeral()) return res.json({ ok: false, texto: 'A Sofi está em pausa geral. Ligue de novo para ela responder.' })
+      const lead = await getLead(leadId), gate = gateDoLead(lead)
+      // checar + devolver: a etiqueta da equipe vai sair, então ela não conta como motivo.
+      if (!gate.ok && !(b.checar && b.devolver && gate.motivo === 'atendimento humano')) return res.json({ ok: false, texto: `A Sofi não pode responder esse card: ${gate.motivo}.` })
+      if (CONFIG.transport === 'uazapi' && !(await podeAtender(await getLeadPhone(lead)))) return res.json({ ok: false, texto: 'Esse número não está liberado para a Sofi (modo teste). Libere em Configurações.' })
+      const ultima = (await getHistory(leadId)).at(-1)
+      if (ultima?.dir !== 'in') return res.json({ ok: false, texto: 'A Sofi não tem a última fala dessa pessoa (a conversa seguiu pela equipe). Responda pelo Kommo.' })
+      if (desde && ultima.ts < (desde - 120) * 1000) return res.json({ ok: false, texto: 'A última mensagem dessa pessoa não chegou para a Sofi. Responda pelo Kommo.' })
+      if (b.checar) return res.json({ ok: true }) // a Central confere antes de tirar a etiqueta da equipe
+      waitUntil(processLead(leadId, `central-${Date.now()}`, 0).catch(e => console.error('[kuma-central] responder', leadId, e)))
+      return res.json({ ok: true, texto: 'Sofi respondendo agora.' })
     }
     if (req.method === 'POST' && r === 'liberacao') {
       if (b.modo !== 'teste' && b.modo !== 'todos') return res.status(400).json({ erro: 'modo inválido' })
