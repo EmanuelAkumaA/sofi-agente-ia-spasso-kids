@@ -5,11 +5,12 @@ import path from 'node:path'
 import { redis } from '../lib/redis'
 import { listExec } from '../lib/execlog'
 import { getHistory } from '../lib/history'
+import { FICHA, FICHA_CENTRAL } from '../lib/ficha-central'
 import { gravarLiberacao, liberacaoAtual, pausaGeral } from '../lib/liberados'
 
 /**
  * Rota da Central IAs Kuma (contrato em SISTEMAS/Central IAs Kuma/CONTRATO-AGENTE.md).
- * Cabeçalho x-kuma-central = KUMA_CENTRAL_SECRET. GET ?r=estado|diario|conversas|ensinar · POST ?r=pausa-geral|liberacao|ensinar
+ * Cabeçalho x-kuma-central = KUMA_CENTRAL_SECRET. GET ?r=estado|diario|conversas|ensinar|ficha · POST ?r=pausa-geral|liberacao|ensinar
  */
 function autorizado(req: VercelRequest): boolean {
   const s = process.env.KUMA_CENTRAL_SECRET || ''
@@ -29,6 +30,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === 'GET' && r === 'estado') {
       return res.json({ ia: 'Sofi', pausaGeral: await pausaGeral(), liberacao: await liberacaoAtual(), versao, testes: '18/18' })
     }
+    if (req.method === 'GET' && r === 'ficha') return res.json({ secoes: FICHA, ...FICHA_CENTRAL })
     if (req.method === 'GET' && r === 'diario') {
       const desde = Date.parse(String(req.query.desde || '')) || 0
       const limite = Math.min(500, Number(req.query.limite) || 200)
