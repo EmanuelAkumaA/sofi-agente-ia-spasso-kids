@@ -6,6 +6,8 @@ import { redis } from '../lib/redis'
 import { listExec } from '../lib/execlog'
 import { getHistory } from '../lib/history'
 import { FICHA, FICHA_CENTRAL } from '../lib/ficha-central'
+import { CONFIG } from '../lib/config'
+import { llmCentral } from '../lib/llm-central'
 import { gravarLiberacao, liberacaoAtual, pausaGeral } from '../lib/liberados'
 
 /**
@@ -31,6 +33,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.json({ ia: 'Sofi', pausaGeral: await pausaGeral(), liberacao: await liberacaoAtual(), versao, testes: '18/18' })
     }
     if (req.method === 'GET' && r === 'ficha') return res.json({ secoes: FICHA, ...FICHA_CENTRAL })
+    // Treinar atendendo: conversa completa de um card e a base (prompt.md; a Sofi não tem FAQ à parte).
+    if (req.method === 'GET' && r === 'conversa') {
+      const h = await getHistory(Number(req.query.lead) || 0)
+      return res.json({ mensagens: h.map(m => ({ dir: m.dir, texto: m.text, em: new Date(m.ts).toISOString() })) })
+    }
+    if (req.method === 'GET' && r === 'base') return res.json({ prompt: fs.readFileSync(path.join(process.cwd(), 'prompt.md'), 'utf8'), faq: '' })
     if (req.method === 'GET' && r === 'diario') {
       const desde = Date.parse(String(req.query.desde || '')) || 0
       const limite = Math.min(500, Number(req.query.limite) || 200)
@@ -59,6 +67,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.json({ pedidos: raw.map(x => (typeof x === 'string' ? JSON.parse(x) : x)) })
     }
     const b = (typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body) || {}
+    if (req.method === 'POST' && r === 'llm') return res.json({ texto: await llmCentral(b, CONFIG.llmModel) })
     if (req.method === 'POST' && r === 'pausa-geral') {
       if (b.ligar) await redis.set('ak:pausa:geral', JSON.stringify({ por: b.por, em: new Date().toISOString() }))
       else await redis.del('ak:pausa:geral')
