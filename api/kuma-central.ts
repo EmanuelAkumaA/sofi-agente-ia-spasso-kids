@@ -34,7 +34,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const r = String(req.query.r || '')
   try {
     if (req.method === 'GET' && r === 'estado') {
-      return res.json({ ia: 'Sofi', pausaGeral: await pausaGeral(), liberacao: await liberacaoAtual(), versao, testes: '18/18' })
+      return res.json({ ia: 'Sofi', pausaGeral: await pausaGeral(), liberacao: CONFIG.atendeTriagem
+        // em produção: atende o que o round robin do Kommo manda para a Triagem; não se muda pela Central (06/12/2026)
+        ? { modo: 'todos', numeros: [], via: 'round robin do Kommo', editavel: false }
+        : { ...(await liberacaoAtual()), editavel: false }, versao, testes: '18/18' })
     }
     if (req.method === 'GET' && r === 'ficha') return res.json({ secoes: FICHA, ...FICHA_CENTRAL })
     // Treinar atendendo: conversa completa de um card e a base (prompt.md; a Sofi não tem FAQ à parte).
