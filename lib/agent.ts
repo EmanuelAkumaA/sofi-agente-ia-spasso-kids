@@ -2,9 +2,9 @@ import { CONFIG } from './config'
 import { CRM_MAP } from './crm-map'
 import { adoptToken, currentToken, debounceAndClaim, releaseLock } from './buffer'
 import { appendMessage, getHistory } from './history'
-import { getContactName, getLead, getLeadPhone, tagNames, type KommoLead } from './kommo'
+import { getContactName, getLead, getLeadPhone, patchLead, tagNames, type KommoLead } from './kommo'
 import { podeAtender, pausaGeral } from './liberados'
-import { generateReply } from './llm'
+import { generateReply, nomeDito } from './llm'
 import { runTool } from './tools'
 import { sendReply } from './transport'
 import { CARTAO_NO_HISTORICO, CARTAO_VITORIA } from './vagas'
@@ -87,6 +87,11 @@ export async function processLead(leadId: number, webhookId: string, esperaSegun
       if (!history.length || (!instrucao && history[history.length - 1].dir !== 'in')) return false
       const tokenAntes = await currentToken(leadId)
 
+      // O card ganha o nome de quem está falando, quando a pessoa diz (pedido do dono, 06/12/2026). Só troca nome padrão.
+      const nomeCli = nomeDito(history)
+      if (nomeCli && !instrucao && /^(Lead #|TESTE SOFI|#)/.test(String(lead.name || ''))) {
+        await patchLead(leadId, { name: nomeCli.split(' ').map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' ') }).catch(() => null)
+      }
       const reply = await generateReply(leadId, history, { nome: await getContactName(lead), dadosDoCard: dadosDoCard(lead), instrucao, semEmoji: opts.semEmoji, modoFollow: opts.modoFollow })
       if (!reply) {
         await logExec({ ts: new Date().toISOString(), leadId, resultado: 'erro', detalhe: 'modelo não devolveu texto', duracaoMs: Date.now() - t0, tools: [] })
@@ -126,6 +131,11 @@ export async function processLead(leadId: number, webhookId: string, esperaSegun
   } catch (e) {
     console.error(`[agent] lead ${leadId}:`, e)
     await logExec({ ts: new Date().toISOString(), leadId, resultado: 'erro', detalhe: String((e as Error).message).slice(0, 400), duracaoMs: Date.now() - t0, tools: [] })
+    // A OpenAI recusou a conversa ("flagged"): a Sofi não consegue seguir. Passa para a vendedora para o cliente
+    // não ficar sem resposta (3 casos até 06/12/2026, um deles parou no meio da qualificação).
+    if (/flagged|usage policy/i.test(String((e as Error).message)) && !opts.instrucao) {
+      await runTool(leadId, 'passar_para_vendedora', { motivo: 'Pedido fora do padrão', resumo: 'A Sofi não conseguiu continuar esta conversa (a IA recusou responder). Ler o chat e assumir o atendimento.' }).catch(() => null)
+    }
   } finally {
     await releaseLock(leadId, claim.lockOwner)
   }

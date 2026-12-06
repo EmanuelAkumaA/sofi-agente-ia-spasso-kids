@@ -1,6 +1,14 @@
 // Travas de lógica pura (sem IA, sem Kommo). Rodar: node --env-file=.env.local node_modules/tsx/dist/cli.mjs scripts/test-unit.ts
 import assert from 'assert'
 import { camposDosDados } from '../lib/tools'
+import { nomeDito as nd } from '../lib/llm'
+import assert2 from 'assert'
+// nome do card (06/12/2026)
+const msg = (t: string) => [{ id: '1', dir: 'in' as const, text: t, ts: 1 }]
+assert2.strictEqual(nd(msg('Oii Sofi, eu sou a Tati. A festa será para meu filho Arthur')), 'Tati')
+assert2.strictEqual(nd(msg('Meu nome é Ana Clara e quero orçamento')), 'Ana Clara')
+assert2.strictEqual(nd(msg('Sou recreadora e quero trabalhar')), null)
+assert2.strictEqual(nd(msg('sou a monitora da escola')), null)
 import { CRM_MAP, FUNIS_DO_ATENDIMENTO, VENDEDORAS, destinoDaPassagem, ehVendedora, etapaDoMotivo } from '../lib/crm-map'
 import { dentroDoHorario, linhaDeAgora, proximaAbertura } from '../lib/horario'
 import { garantirAvisoForaDoHorario, garantirSaudacao, naturalizar, nomeDito, primeiroNome, prometePassar, saudacao, SAUDACAO, semEmoji } from '../lib/llm'

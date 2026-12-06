@@ -9,7 +9,7 @@ import { sendMediaUrl, sendReply } from '../lib/transport'
 import { FICHA, FICHA_CENTRAL } from '../lib/ficha-central'
 import { CONFIG } from '../lib/config'
 import { llmCentral } from '../lib/llm-central'
-import { gravarLiberacao, liberacaoAtual, pausaGeral, podeAtender } from '../lib/liberados'
+import { liberacaoAtual, pausaGeral, podeAtender } from '../lib/liberados'
 import { waitUntil } from '@vercel/functions'
 import { gateDoLead, processLead } from '../lib/agent'
 import { getLead, getLeadPhone } from '../lib/kommo'
@@ -111,9 +111,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.json({ ok: true })
     }
     if (req.method === 'POST' && r === 'liberacao') {
-      if (b.modo !== 'teste' && b.modo !== 'todos') return res.status(400).json({ erro: 'modo inválido' })
-      await gravarLiberacao({ modo: b.modo, numeros: Array.isArray(b.numeros) ? b.numeros.map(String) : [] })
-      return res.json({ ok: true })
+      // Desligado (decisão do dono, 06/12/2026): a Central não muda quem a Sofi atende.
+      return res.status(403).json({ ok: false, erro: 'liberação pela Central desligada; quem a Sofi atende é definido no deploy' })
     }
     if (req.method === 'POST' && r === 'ensinar') {
       const pedido = { id: Date.now().toString(36), em: new Date().toISOString(), tipo: b.tipo === 'correcao' ? 'correcao' : 'informacao', texto: String(b.texto || '').slice(0, 4000), conversa: String(b.conversa || '').slice(0, 4000), por: String(b.por || ''), situacao: 'novo' }

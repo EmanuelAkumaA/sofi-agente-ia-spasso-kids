@@ -191,6 +191,7 @@ export function nomeDito(history: ChatMsg[]): string | null {
   for (const m of history) {
     if (m.dir !== 'in') continue
     const r = /(?:meu nome [ée]|me chamo)\s+([A-ZÀ-Ýa-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+)?)/i.exec(m.text)
+      || /(?:^|[^a-zà-ÿ])(?:[Ss]ou|[Aa]qui [ée]) (?:[ao] )?([A-ZÀ-Ý][a-zà-ÿ]+(?: [A-ZÀ-Ý][a-zà-ÿ]+)?)/.exec(m.text)
     if (r && primeiroNome(r[1])) return r[1]
   }
   return null

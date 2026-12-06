@@ -6,7 +6,7 @@ import { CRM_MAP, FUNIS_DO_ATENDIMENTO, VENDEDORAS, ehVendedora } from '../lib/c
 import { gateDoLead, processLead } from '../lib/agent'
 import { appendMessage, isEchoOfSent, seenMessage } from '../lib/history'
 import { addLeadNote, addLeadTags, createLeadWithContact, findOpenLeadByPhone, getLead, patchLead, sleep, type KommoLead } from '../lib/kommo'
-import { chaveTel, numeroLiberado } from '../lib/liberados'
+import { chaveTel, liberacaoAtual, liberadoPor } from '../lib/liberados'
 import { redis } from '../lib/redis'
 import { gravarInstancia, gravarLid } from '../lib/transport'
 import { secretOk, textoDaMensagem } from './inbound'
@@ -26,8 +26,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const m = lerEvento(req.body)
   if (!m || m.grupo || !m.tel || !m.id) return res.status(200).json({ ok: true, ignorado: true })
   if (m.deMim && m.pelaApi) return res.status(200).json({ ok: true, ignorado: 'enviada pela Sofi' })
-  const daLista = await numeroLiberado(m.tel)
-  if (!daLista && !CONFIG.atendeTriagem) return res.status(200).json({ ok: true, ignorado: 'número fora da lista' })
+  // 🩸 06/12/2026: a Central gravou modo "todos" e todo lead virou "número de teste": a Sofi criava card
+  // próprio (duplicado do round robin) e atendia até os leads do robô. Só número de teste EXPLÍCITO cria card;
+  // "todos" = sem filtro de número, mas a Sofi só entra no card que o Kommo pôs na Triagem com a tag.
+  const lib = await liberacaoAtual()
+  const daLista = lib.modo === 'teste' && liberadoPor(lib, m.tel)
+  if (!daLista && !CONFIG.atendeTriagem && lib.modo !== 'todos') return res.status(200).json({ ok: true, ignorado: 'número fora da lista' })
   waitUntil((m.deMim ? equipeRespondeu(m) : ingerir(m, inst, daLista)).catch(e => console.error('[uazapi]', e)))
   return res.status(200).json({ ok: true })
 }

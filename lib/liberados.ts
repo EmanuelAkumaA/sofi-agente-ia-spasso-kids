@@ -10,22 +10,13 @@ export function chaveTel(tel: string | null | undefined): string {
 
 export interface Liberacao { modo: 'teste' | 'todos'; numeros: string[] }
 
-/** Liberação gravada pela Central IAs Kuma (ak:liberacao); sem ela, vale TESTE_NUMEROS. */
-let cache: { v: Liberacao; ate: number } | null = null
+/**
+ * Liberação: só pelas envs (TESTE_NUMEROS / ATENDE_TRIAGEM), mudadas por deploy.
+ * 🩸 06/12/2026: a Central gravava ak:liberacao ("todos") e isso gerou 16 cards duplicados. Decisão do dono:
+ * a Central não mexe no atendimento (só pausa geral, pausa/devolução por card); ak:liberacao é ignorado.
+ */
 export async function liberacaoAtual(): Promise<Liberacao> {
-  if (cache && cache.ate > Date.now()) return cache.v
-  let v: Liberacao = { modo: CONFIG.atendeTodos ? 'todos' : 'teste', numeros: CONFIG.testeNumeros }
-  try {
-    const r = await redis.get<Liberacao | string>('ak:liberacao')
-    const o = typeof r === 'string' ? JSON.parse(r) : r
-    if (o && (o.modo === 'teste' || o.modo === 'todos')) v = { modo: o.modo, numeros: Array.isArray(o.numeros) ? o.numeros : [] }
-  } catch { /* sem Redis: fica no TESTE_NUMEROS */ }
-  cache = { v, ate: Date.now() + 30_000 }
-  return v
-}
-export async function gravarLiberacao(v: Liberacao): Promise<void> {
-  await redis.set('ak:liberacao', JSON.stringify(v))
-  cache = null
+  return { modo: CONFIG.atendeTodos ? 'todos' : 'teste', numeros: CONFIG.testeNumeros }
 }
 
 /** Quem a Sofi pode atender agora. Fail-closed: lista vazia = ninguém; "todos" = todos. */
