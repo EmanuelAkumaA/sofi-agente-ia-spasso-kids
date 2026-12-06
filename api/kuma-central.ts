@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { redis } from '../lib/redis'
 import { listExec } from '../lib/execlog'
-import { getHistory } from '../lib/history'
+import { appendMessage, getHistory } from '../lib/history'
+import { sendMediaUrl, sendReply } from '../lib/transport'
 import { FICHA, FICHA_CENTRAL } from '../lib/ficha-central'
 import { CONFIG } from '../lib/config'
 import { llmCentral } from '../lib/llm-central'
@@ -92,6 +93,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (b.checar) return res.json({ ok: true }) // a Central confere antes de tirar a etiqueta da equipe
       waitUntil(processLead(leadId, `central-${Date.now()}`, 0).catch(e => console.error('[kuma-central] responder', leadId, e)))
       return res.json({ ok: true, texto: 'Sofi respondendo agora.' })
+    }
+    if (req.method === 'POST' && r === 'followup') {
+      // Follow-up da Central (2026-12-06): a Central decide quando e o quê; aqui só confere as travas da Sofi e envia.
+      const leadId = Number(b.lead), tipo = String(b.tipo || 'texto'), texto = String(b.texto || '').trim(), midia = String(b.midia || '')
+      if (!leadId || !['texto', 'audio', 'imagem', 'video'].includes(tipo)) return res.status(400).json({ erro: 'pedido inválido' })
+      if (await pausaGeral()) return res.json({ ok: false, motivo: 'desligada' })
+      const lead = await getLead(leadId), gate = gateDoLead(lead)
+      if (!gate.ok) return res.json({ ok: false, motivo: gate.motivo === 'atendimento humano' ? 'humano' : gate.motivo })
+      if (CONFIG.transport === 'uazapi' && !(await podeAtender(await getLeadPhone(lead)))) return res.json({ ok: false, motivo: 'fora da liberação' })
+      if ((await getHistory(leadId)).at(-1)?.dir === 'in') return res.json({ ok: false, motivo: 'respondeu' })
+      if (b.checar) return res.json({ ok: true })
+      if (tipo !== 'texto' && !/^https:\/\//.test(midia)) return res.status(400).json({ erro: tipo === 'audio' ? 'a Sofi não tem voz: áudio só por link' : 'arquivo sem link' })
+      const r2 = tipo === 'texto' ? await sendReply(lead, [texto]) : await sendMediaUrl(lead, tipo === 'imagem' ? 'image' : tipo === 'video' ? 'video' : 'ptt', midia, tipo === 'audio' ? '' : texto)
+      if (!r2.ok) return res.json({ ok: false, motivo: r2.erro || 'não enviou' })
+      await appendMessage(leadId, { id: `fu-${Date.now()}`, dir: 'out', text: texto || `[${tipo}]`, ts: Date.now() })
+      return res.json({ ok: true })
     }
     if (req.method === 'POST' && r === 'liberacao') {
       if (b.modo !== 'teste' && b.modo !== 'todos') return res.status(400).json({ erro: 'modo inválido' })

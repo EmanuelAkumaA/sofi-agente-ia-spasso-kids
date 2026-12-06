@@ -66,3 +66,19 @@ export async function sendReply(lead: KommoLead, parts: string[]): Promise<SendR
   }
   return { ok: true, dry: false }
 }
+
+/** Follow-up da Central (2026-12-06): imagem, vídeo ou áudio por link (https), pela mesma instância do lead. */
+export async function sendMediaUrl(lead: KommoLead, tipo: 'image' | 'video' | 'ptt', url: string, legenda = ''): Promise<SendResult> {
+  if (CONFIG.transport === 'dry') return { ok: true, dry: true }
+  const inst = await instanciaDoLead(lead.id), u = CONFIG.instancias[inst]
+  if (!u?.url || !u.token) return { ok: false, dry: false, erro: `uazapi não configurada (${inst})` }
+  const phone = await getLeadPhone(lead)
+  if (!phone) return { ok: false, dry: false, erro: 'lead sem telefone' }
+  if (!(await podeAtender(phone))) return { ok: false, dry: false, erro: 'número fora da lista de teste (trava de rampagem)' }
+  const res = await fetch(`${u.url}/send/media`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', token: u.token },
+    body: JSON.stringify({ number: phone, type: tipo, file: url, ...(legenda ? { text: legenda } : {}), delay: 1200 }),
+  })
+  if (legenda) await rememberSent(lead.id, legenda)
+  return res.ok ? { ok: true, dry: false } : { ok: false, dry: false, erro: `uazapi ${inst} ${res.status}: ${(await res.text()).slice(0, 150)}` }
+}
