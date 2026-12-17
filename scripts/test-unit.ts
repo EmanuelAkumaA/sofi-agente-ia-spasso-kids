@@ -220,4 +220,31 @@ const m = fecharVaga(['Obrigada pelo interesse!', 'Se tiver currículo, pode man
 assert.deepStrictEqual(m, ['Obrigada pelo interesse!', FECHAMENTO_MENOR], 'menor: sem grupo, sem cartão, sem currículo')
 assert.ok(!/[—–]/.test([VAGAS_COMO_FUNCIONA, VAGAS_VALORES, FECHAMENTO_GRUPO, FECHAMENTO_VITORIA, FECHAMENTO_MENOR].join(' ')), 'sem travessão')
 
-console.log('test-unit: todas as travas passaram')
+// Mensagem que chega antes do card ser da Sofi (lib/pendentes.ts, 16/12/2026)
+import { RECONFERIR_MIN, agendarReconferencia, equipeAssumiu, esperaDaReconferencia, guardarPendente, temPendente, tirarPendentes } from '../lib/pendentes'
+import { recusaDaIA } from '../lib/llm'
+assert.strictEqual(RECONFERIR_MIN.reduce((s, _, i) => s + esperaDaReconferencia(i)!, 0), 360, 'as esperas somam 6 h')
+assert.strictEqual(esperaDaReconferencia(RECONFERIR_MIN.length), null, 'depois da última não agenda mais')
+assert.ok(recusaDaIA(new Error('400 Request blocked.')) && recusaDaIA(new Error('input was flagged')) && !recusaDaIA(new Error('429 Rate limit')), 'recusa da OpenAI')
+async function testePendentes(): Promise<void> {
+  const tel = '5500900000001', msgP = (id: string) => ({ id, texto: id, tipo: '', lid: '', inst: 'edi', ts: 1 })
+  const { redis } = await import('../lib/redis')
+  const limpar = () => redis.del('sofi:pend:0000000001', 'sofi:equipe:0000000001')
+  const fetchReal = globalThis.fetch, agendados: string[] = []
+  // o QStash é simulado: nada é agendado de verdade
+  globalThis.fetch = (async (u: any, o: any) => String(u).includes('/v2/publish/') ? (agendados.push(o.headers['Upstash-Delay']), new Response('{}')) : fetchReal(u, o)) as typeof fetch
+  try {
+    await limpar()
+    await guardarPendente(tel, msgP('a')); await guardarPendente(tel, msgP('b'))
+    assert.deepStrictEqual(agendados, ['1m'], 'agenda uma vez só, na primeira mensagem')
+    assert.deepStrictEqual((await tirarPendentes(tel)).map(m => m.id), ['a', 'b'], 'sai tudo, na ordem')
+    assert.strictEqual(await temPendente(tel), false)
+    await guardarPendente(tel, msgP('c')); await agendarReconferencia(tel, RECONFERIR_MIN.length)
+    assert.strictEqual(await temPendente(tel), false, 'acabaram as tentativas: apaga')
+    await guardarPendente(tel, msgP('d')); await equipeAssumiu(tel)
+    assert.strictEqual(await temPendente(tel), false, 'a equipe falou: descarta')
+    await guardarPendente(tel, msgP('e'))
+    assert.strictEqual(await temPendente(tel), false, 'conversa da equipe: não guarda')
+  } finally { globalThis.fetch = fetchReal; await limpar() }
+}
+testePendentes().then(() => console.log('test-unit: todas as travas passaram')).catch(e => { console.error(e); process.exit(1) })

@@ -11,6 +11,7 @@ import { redis } from '../lib/redis'
 import { gravarInstancia, gravarLid } from '../lib/transport'
 import { secretOk, textoDaMensagem } from './inbound'
 import { logExec } from '../lib/execlog'
+import { agendarReconferencia, equipeAssumiu, guardarPendente, temPendente, tirarPendentes, type MsgPendente } from '../lib/pendentes'
 
 /**
  * Entrada pela uazapi (evento "messages"). Cada instância chama com ?inst=naomy|edi
@@ -21,6 +22,10 @@ import { logExec } from '../lib/execlog'
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(200).json({ ok: true, service: 'sofi-uazapi' })
   if (!secretOk(String(req.headers['x-webhook-secret'] || req.query.secret || ''))) return res.status(401).json({ error: 'unauthorized' })
+  if (req.query.resgate) { // reconferência agendada pelo QStash (lib/pendentes.ts)
+    const b = (req.body || {}) as { tel?: unknown; n?: unknown }
+    return res.status(200).json({ ok: true, resgate: await resgatar(String(b.tel || ''), Number(b.n) || 0) })
+  }
   const inst = String(req.query.inst || 'kuma').toLowerCase()
   if (!CONFIG.instancias[inst]) return res.status(400).json({ error: 'instância desconhecida' })
   const m = lerEvento(req.body)
@@ -111,7 +116,8 @@ async function cardDaSofi(tel: string): Promise<KommoLead | null> {
 async function ingerir(m: Recebida, inst: string, daLista: boolean): Promise<void> {
   if (await seenMessage(`uazapi:${m.id}`)) return
   let lead = daLista ? await findOpenLeadByPhone(m.tel, FUNIS_DO_ATENDIMENTO) : await cardDaSofi(m.tel)
-  if (!lead && !daLista) return
+  const recebida: MsgPendente = { id: m.id, texto: m.texto, tipo: m.tipo, lid: m.lid, inst, ts: Date.now() }
+  if (!lead && !daLista) { await guardarPendente(m.tel, recebida); return }
   if (!lead) {
     const id = await createLeadWithContact({
       name: `TESTE SOFI - ${m.nome || m.tel.slice(-4)}`, phone: m.tel, pipelineId: CRM_MAP.pipelineId, statusId: CRM_MAP.stages.atendendo.id,
@@ -122,22 +128,43 @@ async function ingerir(m: Recebida, inst: string, daLista: boolean): Promise<voi
   }
   // Já está no funil de uma vendedora: é dela, a Sofi não entra.
   if (lead.pipeline_id !== CRM_MAP.pipelineId) return
-  await lembrarCard(m.tel, lead.id)
+  await entregar(lead, m.tel, [...await tirarPendentes(m.tel), recebida])
+}
+
+/** O card apareceu? A mensagem guardada entra e a Sofi responde. Não apareceu: agenda a próxima. */
+async function resgatar(tel: string, n: number): Promise<string> {
+  if (!tel || !(await temPendente(tel))) return 'nada guardado'
+  const lead = await findOpenLeadByPhone(tel, [CRM_MAP.pipelineId])
+  if (!lead || !gateDoLead(lead).ok) { await agendarReconferencia(tel, n + 1); return 'ainda não é da Sofi' }
+  const pend = await tirarPendentes(tel)
+  if (!pend.length) return 'nada guardado'
+  await logExec({ ts: new Date().toISOString(), leadId: lead.id, resultado: 'pulou', detalhe: `resgate: ${pend.length} mensagem(ns) que chegaram antes do card ser da Sofi`, duracaoMs: 0, tools: [] })
+  await entregar(lead, tel, pend)
+  return 'entregue'
+}
+
+async function entregar(lead: KommoLead, tel: string, msgs: MsgPendente[]): Promise<void> {
+  await lembrarCard(tel, lead.id)
   // respondeu depois de um follow (ou do SEM RESPOSTA): o card volta para SOFI ATENDENDO
   const S = CRM_MAP.stages
   if (([S.follow1.id, S.follow2.id, S.follow3.id, S.semResposta.id] as number[]).includes(lead.status_id)) await patchLead(lead.id, { status_id: S.atendendo.id })
-  await gravarInstancia(lead.id, inst)
-  if (m.lid && !m.deMim) await gravarLid(lead.id, m.lid)
-  const link = m.tipo ? await urlDaMidia(m.id, inst) : ''
-  const texto = await textoDaMensagem(m.texto, m.tipo, link)
-  if (!texto || await isEchoOfSent(lead.id, texto)) return
-  await appendMessage(lead.id, { id: `uazapi:${m.id}`, dir: 'in', text: texto, ts: Date.now() })
-  await processLead(lead.id, crypto.randomUUID())
+  let entrou = false
+  for (const m of msgs) {
+    await gravarInstancia(lead.id, m.inst)
+    if (m.lid) await gravarLid(lead.id, m.lid)
+    const link = m.tipo ? await urlDaMidia(m.id, m.inst) : ''
+    const texto = await textoDaMensagem(m.texto, m.tipo, link)
+    if (!texto || await isEchoOfSent(lead.id, texto)) continue
+    await appendMessage(lead.id, { id: `uazapi:${m.id}`, dir: 'in', text: texto, ts: m.ts })
+    entrou = true
+  }
+  if (entrou) await processLead(lead.id, crypto.randomUUID())
 }
 
 /** A vendedora escreveu pelo celular para um cliente que a Sofi está atendendo: a Sofi sai. */
 async function equipeRespondeu(m: Recebida): Promise<void> {
   if (await seenMessage(`uazapi:${m.id}`)) return
+  await equipeAssumiu(m.tel)
   // Só conversa que a Sofi já atendeu interessa; as demais mensagens da vendedora não consultam o Kommo.
   const lead = await cardLembrado(m.tel)
   if (!lead) return

@@ -15,6 +15,11 @@ import { FECHAMENTOS, MARCA_VAGAS, aplicarVagas, fecharVaga, vagasJaEnviado, typ
  * o contexto do turno (hora, nome, dados do card) entra como mensagem developer.
  */
 
+/** A OpenAI recusou a conversa pelo conteúdo (não é queda nem limite). */
+export function recusaDaIA(e: unknown): boolean {
+  return /flagged|usage policy|request blocked/i.test(String((e as Error)?.message || ''))
+}
+
 const client = new OpenAI({ apiKey: CONFIG.openaiApiKey })
 export const PROMPT = fs.readFileSync(path.join(process.cwd(), 'prompt.md'), 'utf-8')
 const CACHE_KEY = `sofi:${crypto.createHash('sha256').update(PROMPT).digest('hex').slice(0, 16)}`
@@ -120,7 +125,11 @@ export async function generateReply(leadId: number, history: ChatMsg[], ctx: Con
       prompt_cache_key: CACHE_KEY,
       ...(previousId ? { previous_response_id: previousId } : {}),
     }
-    const resp: any = await client.responses.create(params)
+    // A recusa às vezes é passageira (16/12/2026: a mesma conversa passou minutos depois): tenta mais uma vez.
+    const resp: any = await client.responses.create(params).catch((e: unknown) => {
+      if (recusaDaIA(e)) return client.responses.create(params)
+      throw e
+    })
     previousId = resp.id
     usage = mergeUsage(usage, usageFromResponse(resp))
     const text = responsesText(resp)

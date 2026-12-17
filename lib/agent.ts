@@ -4,7 +4,7 @@ import { adoptToken, currentToken, debounceAndClaim, releaseLock } from './buffe
 import { appendMessage, getHistory } from './history'
 import { getContactName, getLead, getLeadPhone, patchLead, tagNames, type KommoLead } from './kommo'
 import { podeAtender, pausaGeral } from './liberados'
-import { generateReply, nomeDito } from './llm'
+import { generateReply, nomeDito, recusaDaIA } from './llm'
 import { runTool } from './tools'
 import { sendReply } from './transport'
 import { CARTAO_NO_HISTORICO, CARTAO_VITORIA } from './vagas'
@@ -133,7 +133,7 @@ export async function processLead(leadId: number, webhookId: string, esperaSegun
     await logExec({ ts: new Date().toISOString(), leadId, resultado: 'erro', detalhe: String((e as Error).message).slice(0, 400), duracaoMs: Date.now() - t0, tools: [] })
     // A OpenAI recusou a conversa ("flagged"): a Sofi não consegue seguir. Passa para a vendedora para o cliente
     // não ficar sem resposta (3 casos até 06/12/2026, um deles parou no meio da qualificação).
-    if (/flagged|usage policy/i.test(String((e as Error).message)) && !opts.instrucao) {
+    if (recusaDaIA(e) && !opts.instrucao) {
       await runTool(leadId, 'passar_para_vendedora', { motivo: 'Pedido fora do padrão', resumo: 'A Sofi não conseguiu continuar esta conversa (a IA recusou responder). Ler o chat e assumir o atendimento.' }).catch(() => null)
     }
   } finally {
