@@ -9,6 +9,10 @@
 - Mensagem `fromMe` que não veio da API = a vendedora respondeu pelo celular → tag `atendimento-humano`.
 - Os dois números também estão no Coex: o lead real nasce no "Funil de vendas / CONTATO NOVO" (responsável Ediane) e o robô de menu do Kommo responde.
 
+**Mensagem antes do card (2026-12-16, commit ada86cf):** o card às vezes só ganha a Triagem + tag `sofi` depois dos 18 s que a Sofi espera. Agora a mensagem fica em `sofi:pend:<tel>` (8 h) e o QStash chama `/api/uazapi?resgate=1` em 1, 3, 10, 30, 90, 180 e 360 min (uma agenda a próxima). Card apareceu → `entregar()` e a Sofi responde. Mensagem `fromMe` (vendedora ou robô) descarta e bloqueia a guarda por 24 h (`sofi:equipe:<tel>`). Código em `lib/pendentes.ts`. Atenção: `api/inbound.ts` não recebe nada hoje (o Kommo não tem webhook); toda entrada é pela uazapi.
+**Recusa da OpenAI:** `recusaDaIA()` (flagged, usage policy, request blocked) tenta mais uma vez; repetiu → passa para a vendedora. Evals 35/35.
+**Instagram:** a Sofi não atende; cards de Instagram com a tag `sofi` ficam parados na Triagem (decisão do dono pendente).
+
 **Teste valendo (2026-11-23, até o dono parar):** `ATENDE_TRIAGEM=sim`. O round robin do Kommo (configurado pelo dono) manda um lead para o robô e outro para a Triagem da Sofi com a tag `sofi`. Para número fora da lista, a Sofi procura o card na Triagem com a tag em até 3 tentativas de 6 s; achou → atende; não achou → ignora (é do robô). Nunca cria card para esses números. Resumo da passagem vai **só na nota** (campo Resumo não é mais gravado). Parar: pausa geral na Central IAs Kuma ou `ATENDE_TRIAGEM` fora + redeploy.
 
 **Ajustes do 1º lead real (2026-11-23):** etapa **CURRÍCULO** no fim dos funis Naomy (114480904) e Edi (114480908) e motivo **"Currículo / vaga"** (enum 134351013): vai para o funil da vendedora do número, sem tarefa. Saudação com o nome quando parece nome de pessoa (`saudacao()` / `primeiroNome()` em `lib/llm.ts`); `garantirSaudacao` tira o "oi"/nome repetido do balão seguinte e deixa no máximo 1 emoji. Currículo e "Não é cliente": sem prometer retorno, prazo ou orientações. Evals 19/19.
